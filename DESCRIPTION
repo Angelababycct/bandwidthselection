@@ -1,0 +1,19 @@
+Package: bandwidthSelection
+Title: Optimal Bandwidth Selection for Time Series
+Version: 1.0.0
+Authors@R: 
+    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
+Description: Provides functions for optimal bandwidth selection in time series analysis using spectral estimation methods.
+License: GPL (>= 3)
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3
+Type: Package
+Author: YINONG WU
+Maintainer: YINONG WU <qingyinong@126.com>
+Depends: R (>= 3.5.0)
+Imports: ggplot2, boot, ks, stats
+Suggests: 
+    testthat (>= 3.0.0)
+LazyData: true
+Config/testthat/edition: 3

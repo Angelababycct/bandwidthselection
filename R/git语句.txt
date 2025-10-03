@@ -1,0 +1,7 @@
+cd ~/Desktop/bandwidthselection
+git init
+git add .
+git commit -m "Initial commit: bandwidthSelection R package v1.0.0"
+git remote add origin https://github.com/Angelababycct/bandwidthSelection.git
+git branch -M main
+git push -u origin main
