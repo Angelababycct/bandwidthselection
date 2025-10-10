@@ -49,450 +49,6 @@ beta_n <- function(t, delta = 8) {#
     ti <- t[i]#
     if (ti <= 0.5) {#
       # 左边一个尖锐拱形 (缩短周期)#
-      res[i] <- cos(4 * pi * ti)#
-    } else {#
-      # 右边一个尖锐拱形，保证连续性 + delta 导数跳幅#
-      res[i] <- cos(4 * pi * (ti - 0.5)) + delta * (ti - 0.5)#
-    }#
-  }#
-  return(res)#
-}#
-# beta_n <- function(t) {#
-#   res <- numeric(length(t))#
-#   for (i in seq_along(t)) {#
-#     ti <- t[i]#
-#     if (ti < 0.3) {#
-#       res[i] <- 3 * sin(3 * pi * ti)#
-#     } else if (ti < 0.7) {#
-#       f1_end <- 3 * sin(0.9 * pi)#
-#       shift_val <- -2.5 * sin(2 * pi * 0.3 + pi / 2)#
-#       B2 <- f1_end - shift_val#
-#       res[i] <- -2.5 * sin(2 * pi * ti + pi / 2) + B2#
-#     } else {#
-#       f2_end <- -2.5 * sin(2 * pi * 0.7 + pi / 2) + B2#
-#       shift_val2 <- 6 * sin(5 * pi * 0.7 + pi)#
-#       B3 <- f2_end - shift_val2#
-#       res[i] <- 6 * sin(5 * pi * ti + pi) + B3#
-#     }#
-#   }#
-#   return(res)#
-# }#
-#
-# delta两侧线性#
-# beta_n <- function(t, t0 = 0.5, slope_left = -5, delta = 4) {#
-#   # 右段斜率由 delta 控制#
-#   slope_right <- slope_left + delta#
-#   # 左段在 t0 的值#
-#   y_left <- slope_left * (t0 - 0.3) + 0.4  # 可以修改左段起点0.4和起始t=0.3#
-#   res <- ifelse(t < t0,#
-#                 0.4 + slope_left * (t - 0.3),     # 左段#
-#                 y_left + slope_right * (t - t0)   # 右段，保证连续#
-#   )#
-#   return(res)#
-# }#
-W <- function(x) {#
-  result <- numeric(length(x))#
-  x_eval <- abs(x)#
-  idx <- x_eval <= 1#
-  a <- c(0, 6, -2/3, -14/15, -6/5, -22/15, -26/15)#
-  x_vals <- x_eval[idx]#
-  P <- cbind(#
-    1,#
-    2 * x_vals - 1,#
-    6 * x_vals^2 - 6 * x_vals + 1,#
-    20 * x_vals^3 - 30 * x_vals^2 + 12 * x_vals - 1,#
-    70 * x_vals^4 - 140 * x_vals^3 + 90 * x_vals^2 - 20 * x_vals + 1,#
-    252 * x_vals^5 - 630 * x_vals^4 + 560 * x_vals^3 - 210 * x_vals^2 + 30 * x_vals - 1,#
-    924 * x_vals^6 - 2772 * x_vals^5 + 3150 * x_vals^4 - 1680 * x_vals^3 + 420 * x_vals^2 - 42 * x_vals + 1#
-  )#
-  result[idx] <- rowSums(sweep(P, 2, a, "*"))#
-  return(result)#
-}#
-#
-# 原始版本 - 预计算权重（速度快，内存占用大）#
-precompute_weights <- function(n, s1, s2, s1_star, s2_star) {#
-  t_seq <- seq_len(n) / n#
-  dist_matrix <- outer(t_seq, t_seq, `-`)#
-  list(#
-    W1 = t(apply(dist_matrix, 1, function(d) W(d / s1))) / sqrt(n * s1),#
-    W2 = t(apply(dist_matrix, 1, function(d) W(d / s2))) / sqrt(n * s2),#
-    W1_star = t(apply(dist_matrix, 1, function(d) W(d / s1_star))) / sqrt(n * s1_star),#
-    W2_star = t(apply(dist_matrix, 1, function(d) W(d / s2_star))) / sqrt(n * s2_star)#
-  )#
-}#
-#
-compute_H_fast <- function(y, weights) {#
-  list(#
-    H1 = as.vector(y %*% weights$W1),#
-    H2 = as.vector(y %*% weights$W2),#
-    H1_star = as.vector(y %*% weights$W1_star),#
-    H2_star = as.vector(y %*% weights$W2_star)#
-  )#
-}#
-#
-# 稀疏版本 - 即时计算（内存友好，速度稍慢）#
-compute_H_sparse <- function(y, n, s1, s2, s1_star, s2_star) {#
-  t_seq <- seq_len(n) / n#
-  sqrt_n <- sqrt(n)#
-  H1 <- numeric(n)#
-  H2 <- numeric(n)#
-  H1_star <- numeric(n)#
-  H2_star <- numeric(n)#
-  # 计算带宽范围#
-  max_idx_s1 <- ceiling(s1 * n)#
-  max_idx_s2 <- ceiling(s2 * n)#
-  max_idx_s1_star <- ceiling(s1_star * n)#
-  max_idx_s2_star <- ceiling(s2_star * n)#
-  for (i in 1:n) {#
-    # H1 计算#
-    idx_range1 <- max(1, i - max_idx_s1):min(n, i + max_idx_s1)#
-    if (length(idx_range1) > 0) {#
-      dists1 <- (t_seq[i] - t_seq[idx_range1]) / s1#
-      weights1 <- W(dists1) / (sqrt_n * sqrt(s1))#
-      H1[i] <- sum(y[idx_range1] * weights1)#
-    }#
-    # H2 计算#
-    idx_range2 <- max(1, i - max_idx_s2):min(n, i + max_idx_s2)#
-    if (length(idx_range2) > 0) {#
-      dists2 <- (t_seq[i] - t_seq[idx_range2]) / s2#
-      weights2 <- W(dists2) / (sqrt_n * sqrt(s2))#
-      H2[i] <- sum(y[idx_range2] * weights2)#
-    }#
-    # H1_star 计算#
-    idx_range1_star <- max(1, i - max_idx_s1_star):min(n, i + max_idx_s1_star)#
-    if (length(idx_range1_star) > 0) {#
-      dists1_star <- (t_seq[i] - t_seq[idx_range1_star]) / s1_star#
-      weights1_star <- W(dists1_star) / (sqrt_n * sqrt(s1_star))#
-      H1_star[i] <- sum(y[idx_range1_star] * weights1_star)#
-    }#
-    # H2_star 计算#
-    idx_range2_star <- max(1, i - max_idx_s2_star):min(n, i + max_idx_s2_star)#
-    if (length(idx_range2_star) > 0) {#
-      dists2_star <- (t_seq[i] - t_seq[idx_range2_star]) / s2_star#
-      weights2_star <- W(dists2_star) / (sqrt_n * sqrt(s2_star))#
-      H2_star[i] <- sum(y[idx_range2_star] * weights2_star)#
-    }#
-  }#
-  list(H1 = H1, H2 = H2, H1_star = H1_star, H2_star = H2_star)#
-}#
-#
-# Bootstrap - 使用稀疏计算以节省内存#
-parallel_bootstrap_multiplier_sparse <- function(y, n, B, s1, s2, s1_star, s2_star, seed = 1234) {#
-  set.seed(seed)#
-  s_prime <- n^(-2/3)#
-  m <- floor(s_prime * n)#
-  t_seq <- seq_len(n) / n#
-  # loess 平滑估计 f(t)#
-  loess_fit <- loess(y ~ t_seq, span = 0.3, degree = 2)#
-  f_hat <- predict(loess_fit, t_seq)#
-  residuals <- y - f_hat#
-  # 构造 Upsilon#
-  Upsilon <- numeric(n)#
-  for (i in 1:n) {#
-    idx_left  <- (max(1, i - m)):(i - 1)#
-    idx_right <- i:min(n, i + m - 1)#
-    sum_left  <- if (length(idx_left) > 0) sum(residuals[idx_left]) else 0#
-    sum_right <- if (length(idx_right) > 0) sum(residuals[idx_right]) else 0#
-    Upsilon[i] <- (sum_left - sum_right) / sqrt(2 * n * s_prime)#
-  }#
-  # G 统计量#
-  int_W_sq <- integrate(function(x) W(x)^2, -1, 1)$value#
-  int_W_star_sq <- int_W_sq#
-  G_vals <- numeric(B)#
-  Z_matrix <- matrix(rnorm(n * B), nrow = n, ncol = B)#
-  for (b in 1:B) {#
-    y_boot <- Upsilon * Z_matrix[, b]#
-    H <- compute_H_sparse(y_boot, n, s1, s2, s1_star, s2_star)#
-    G_vals[b] <- max(pmax(abs(H$H1)/sqrt(int_W_sq), abs(H$H2)/sqrt(int_W_star_sq)))#
-  }#
-  sort(G_vals)#
-}#
-#
-# 主函数 - 单次检测用预计算权重（快速），多次模拟用稀疏计算（省内存）#
-# ------------------------------#
-fast_mjpd_parallel_hybrid <- function(y, n, B, alpha = 0.05, bootstrap_seed = 1234, #
-                                     use_sparse = FALSE) {#
-  int_W_sq <- integrate(function(x) W(x)^2, -1, 1)$value#
-  int_W_star_sq <- int_W_sq#
-  # 数据标准化，避免尺度过大#
-  y_min <- min(y)#
-  y_max <- max(y)#
-  y_scaled_02 <- 2 * (y - y_min) / (y_max - y_min)#
-  sd_y <- sd(y_scaled_02)#
-  # 带宽选择#
-  s_1 <- s_2 <- 1.06 * sd_y * n^(-1/5)#
-  s1_star <- n^(-2/3)#
-  s2_star <- n^(-2/3)#
-  # loess 残差替换 bootstrap#
-  if (use_sparse) {#
-    H <- compute_H_sparse(y, n, s_1, s_2, s1_star, s2_star)#
-    bootstrap_vals <- parallel_bootstrap_multiplier_sparse(#
-      y, n, B, s_1, s_2, s1_star, s2_star, seed = bootstrap_seed#
-    )#
-  } else {#
-    weights <- precompute_weights(n, s_1, s_2, s1_star, s2_star)#
-    H <- compute_H_fast(y, weights)#
-    bootstrap_vals <- parallel_bootstrap_multiplier(#
-      y, n, B, weights, seed = bootstrap_seed#
-    )#
-    rm(weights)  # 节省内存#
-  }#
-  # 计算 G#
-  denom1 <- sqrt(int_W_sq)#
-  denom2 <- sqrt(int_W_star_sq)#
-  G_values <- pmax(abs(H$H1) / denom1, abs(H$H2) / denom2)#
-  # bootstrap 阈值#
-  c_alpha <- bootstrap_vals[floor(B * (1 - alpha))]#
-  # 寻找跳点#
-  t_seq <- seq_len(n) / n#
-  J <- numeric()#
-  I <- rep(TRUE, n)#
-  bar_sn <- max(s_1, s_2)#
-  eta <- 1/1000#
-  while (max(G_values[I]) >= c_alpha) {#
-    idx_in_I <- which(I)#
-    d_hat_idx <- idx_in_I[which.max(G_values[idx_in_I])]#
-    d_hat <- t_seq[d_hat_idx]#
-    if (d_hat >= bar_sn && d_hat <= (1 - bar_sn)) J <- c(J, d_hat)#
-    exclude_range <- abs(t_seq - d_hat) <= (1 + eta) * bar_sn#
-    I <- I & !exclude_range#
-    if (sum(I) == 0) break#
-  }#
-  list(#
-    jump_points = J,#
-    c_alpha = c_alpha,#
-    G_values = G_values,#
-    I_values = I,#
-    H1 = H$H1,#
-    H2 = H$H2#
-  )#
-}#
-#
-# 保留原始的parallel_bootstrap_multiplier用于非稀疏模式#
-parallel_bootstrap_multiplier <- function(y, n, B, weights, seed = 1234) {#
-  set.seed(seed)#
-  s_prime <- n^(-2/3)#
-  m <- floor(s_prime * n)#
-  t_seq <- seq_len(n) / n#
-  # loess 平滑估计 f(t)#
-  loess_fit <- loess(y ~ t_seq, span = 0.3, degree = 2)#
-  f_hat <- predict(loess_fit, t_seq)#
-  residuals <- y - f_hat#
-  # 构造 Upsilon#
-  Upsilon <- numeric(n)#
-  for (i in 1:n) {#
-    idx_left  <- (max(1, i - m)):(i - 1)#
-    idx_right <- i:min(n, i + m - 1)#
-    sum_left  <- if (length(idx_left) > 0) sum(residuals[idx_left]) else 0#
-    sum_right <- if (length(idx_right) > 0) sum(residuals[idx_right]) else 0#
-    Upsilon[i] <- (sum_left - sum_right) / sqrt(2 * n * s_prime)#
-  }#
-  # G 统计量#
-  int_W_sq <- integrate(function(x) W(x)^2, -1, 1)$value#
-  int_W_star_sq <- int_W_sq#
-  G_vals <- numeric(B)#
-  for (b in 1:B) {#
-    Z <- rnorm(n)#
-    y_boot <- Upsilon * Z#
-    H <- compute_H_fast(y_boot, weights)#
-    G_vals[b] <- max(pmax(abs(H$H1)/sqrt(int_W_sq), abs(H$H2)/sqrt(int_W_star_sq)))#
-  }#
-  sort(G_vals)#
-}#
-# Type I error评估 - 支持快速模式和稀疏模式#
-evaluate_type_I_error_optimized <- function(n_simulations = 20, n = 800, B = 200, alpha = 0.05,#
-                                           verbose = TRUE, use_sparse = TRUE) {#
-  beta_smooth <- function(t) t #sin(2 * pi * t)#
-  # 预分配结果存储#
-  jumps_detected <- logical(n_simulations)#
-  num_jumps <- numeric(n_simulations)#
-  c_alpha_vals <- numeric(n_simulations)#
-  G_max_vals <- numeric(n_simulations)#
-  # 进度条#
-  if (verbose) {#
-    cat("开始模拟...\n")#
-    pb <- txtProgressBar(min = 0, max = n_simulations, style = 3)#
-  }#
-  for (i in 1:n_simulations) {#
-    set.seed(123 + i)#
-    time <- seq(0, 1, length.out = n)#
-    y <- beta_smooth(time) + rnorm(n, sd = 1)#
-    res <- tryCatch({#
-      # 根据参数选择计算模式#
-      fast_mjpd_parallel_hybrid(y, n, B, alpha, bootstrap_seed = 10000 + i, use_sparse = use_sparse)#
-    }, error = function(e) {#
-      list(jump_points = numeric(0), c_alpha = NA, G_values = rep(NA, n))#
-    })#
-    jumps_detected[i] <- length(res$jump_points) > 0#
-    num_jumps[i] <- length(res$jump_points)#
-    c_alpha_vals[i] <- res$c_alpha#
-    G_max_vals[i] <- max(res$G_values, na.rm = TRUE)#
-    rm(res)  # 立即清理#
-    # 定期垃圾回收#
-    if (i %% 50 == 0) {#
-      gc(verbose = FALSE)#
-    }#
-    # 更新进度条#
-    if (verbose) {#
-      setTxtProgressBar(pb, i)#
-    }#
-  }#
-  if (verbose) {#
-    close(pb)#
-    cat("\n")#
-  }#
-  gc(verbose = FALSE)#
-  type_I_error_rate <- mean(jumps_detected)#
-  type_I_error_se <- sqrt(type_I_error_rate * (1 - type_I_error_rate) / n_simulations)#
-  list(#
-    error_rate = type_I_error_rate,#
-    error_se = type_I_error_se,#
-    jumps_detected = jumps_detected,#
-    num_jumps = num_jumps,#
-    c_alpha_vals = c_alpha_vals,#
-    G_max_vals = G_max_vals#
-  )#
-}#
-#
-# ------------------------------#
-# 3. 单次检测示例 - 使用快速模式#
-# ------------------------------#
-cat("运行单次检测示例（快速模式）...\n")#
-set.seed(123)#
-n <- 1000#
-time <- seq(0, 1, length.out = n)#
-y <- beta_n(time) + rnorm(n, sd = 0.5)#
-#
-# 单次检测使用预计算权重（快速）#
-res_jump <- fast_mjpd_parallel_hybrid(y, n, B = 1000, alpha = 0.05, use_sparse = FALSE)#
-cat("检测到的跳点位置:\n")#
-print(res_jump$jump_points)#
-cat("真实跳点位置: 0.5\n")#
-#
-par(mfrow = c(2, 1), mar = c(4, 4, 2, 1))#
-plot(time, y, col = "gray", main = "Data with True Function", cex = 0.6)#
-lines(time, beta_n(time), col = "blue", lwd = 2)#
-#abline(v = c(0.3, 0.7), lty = 2, col = "red")#
-abline(v = c(0.5), lty = 2, col = "red")#
-if (length(res_jump$jump_points) > 0) abline(v = res_jump$jump_points, col = "green", lwd = 2)#
-#
-plot(time, res_jump$G_values, type = "l",#
-     main = "Jump Detection Statistics", xlab = "t", ylab = "G")#
-abline(h = res_jump$c_alpha, col = "red", lty = 2)#
-#abline(v = c(0.3, 0.7), lty = 2, col = "blue")#
-abline(v = c(0.5), lty = 2, col = "blue")#
-if (length(res_jump$jump_points) > 0) abline(v = res_jump$jump_points, col = "green", lwd = 2)#
-#
-# ------------------------------#
-# 4. Type I error 大规模测试 - 使用内存优化模式#
-# ------------------------------#
-cat("\n开始Type I Error评估（1000次模拟，内存优化模式）...\n")#
-#
-type_I_result <- evaluate_type_I_error_optimized(#
-  n_simulations = 1000,  #
-  n = 1000,#
-  B = 1000,  #
-  alpha = 0.05,#
-  verbose = TRUE,#
-  use_sparse = FALSE#
-)#
-#
-cat("\nType I Error Evaluation Results (1000 simulations):\n")#
-cat("--------------------------------\n")#
-cat("Number of simulations:", length(type_I_result$jumps_detected), "\n")#
-cat("Type I error rate:", round(type_I_result$error_rate, 4),#
-    "(±", round(1.96 * type_I_result$error_se, 4), ")\n")#
-cat("Number of simulations with false jumps:", #
-    sum(type_I_result$jumps_detected), "\n")#
-#
-# 可视化#
-num_jumps_vec <- type_I_result$num_jumps#
-hist(num_jumps_vec,#
-     breaks = -0.5:(max(num_jumps_vec)+0.5),#
-     main = "Distribution of False Jump Detections (1000 simulations)",#
-     xlab = "Number of false jumps detected", ylab = "Frequency",#
-     col = "lightblue", border = "white")#
-abline(v = 0.5, col = "red", lty = 2)#
-text(x = 0.5, y = par("usr")[4]*0.9, pos = 4, #
-     label = paste("Correct (no jumps):", sum(num_jumps_vec == 0)), col = "red")#
-#
-# 内存使用情况#
-cat("\n内存使用情况:\n")#
-print(gc())#
-#
-end_time <- Sys.time()#
-diff <- end_time - start_time#
-cat("\n总运行时间:", format(diff), "\n")#
-#
-# ------------------------------#
-# 5. 速度对比测试（100为例）#
-# ------------------------------#
-# cat("\n\n速度对比测试:\n")#
-# cat("测试100个样本的运行时间...\n")#
-#
-# 快速模式（预计算权重）#
-# time1 <- system.time({#
-#   res1 <- fast_mjpd_parallel_hybrid(y[1:100], 100, B = 100, use_sparse = FALSE)#
-# })#
-# cat("快速模式（预计算）:", time1[3], "秒\n")#
-#
-# # 内存优化模式（稀疏计算）#
-# time2 <- system.time({#
-#   res2 <- fast_mjpd_parallel_hybrid(y[1:100], 100, B = 100, use_sparse = TRUE)#
-# })#
-# cat("内存优化模式（稀疏）:", time2[3], "秒\n")#
-# cat("速度比:", round(time2[3]/time1[3], 2), "倍\n")
-# 残差版又改过的T1code#
-#新bootstrapROTT10.05#
-start_time <- Sys.time()#
-library(np)#
-library(stats)#
-library(foreach)#
-#
-# ------------------------------#
-# 1. 核心函数#
-# ------------------------------#
-#
-# 二次#
-# beta_n <- function(t, Delta = 8) {#
-#   res <- numeric(length(t))#
-#   for (i in seq_along(t)) {#
-#     if (t[i] < 0.5) {#
-#       res[i] <- t[i]^2#
-#     } else {#
-#       # 保证连续性#
-#       left_val <- (0.5)^2#
-#       right_val <- (1 + Delta) * (0.5)^2#
-#       shift <- left_val - right_val#
-#       res[i] <- (1 + Delta) * t[i]^2 + shift#
-#     }#
-#   }#
-#   return(res)#
-# }#
-#
-# M形状#
-# beta_n <- function(t, delta = 8) {#
-#   res <- numeric(length(t))#
-#   # 左段：先上升形成第一拱#
-#   left_fun <- function(x) cos(pi * x)  # 在 [0,0.5]#
-#   # 右段：下降形成第二拱，但人为加入 delta 改变导数#
-#   right_fun <- function(x) cos(pi * (x - 0.5)) - 1 + left_fun(0.5) + delta * (x - 0.5)#
-#   for (i in seq_along(t)) {#
-#     if (t[i] <= 0.5) {#
-#       res[i] <- left_fun(t[i])#
-#     } else {#
-#       res[i] <- right_fun(t[i])#
-#     }#
-#   }#
-#   return(res)#
-# }#
-#
-beta_n <- function(t, delta = 8) {#
-  res <- numeric(length(t))#
-  for (i in seq_along(t)) {#
-    ti <- t[i]#
-    if (ti <= 0.5) {#
-      # 左边一个尖锐拱形 (缩短周期)#
       res[i] <- cos(6 * pi * ti)#
     } else {#
       # 右边一个尖锐拱形，保证连续性 + delta 导数跳幅#
@@ -49298,26 +48854,60 @@ main <- function() {#
 }#
 #
 if (sys.nframe() == 0) main()
-# 测试从GitHub安装（在另一台电脑或新R会话中）#
-devtools::install_github("Angelababycct/bandwidthselection")#
-library(bandwidthselection)#
+cd ~/Desktop/bandwidthselection#
 #
-# 测试功能#
-data <- arima.sim(model = list(ar = 0.5), n = 500)#
-result <- calculate_optimal_bandwidth(data)#
-print(result)
+# 如果已经初始化过Git，先清理#
+rm -rf .git#
+#
+# 重新初始化#
+git init#
+git add .#
+git commit -m "Initial commit: bandwidthSelection R package v1.0.0"#
+#
+# 设置远程仓库（替换YOUR_USERNAME）#
+git remote add origin https://github.com/Angelababycct/bandwidthSelection.git#
+#
+# 推送#
+git branch -M main#
+git push -u origin main
+# 设置工作目录到包目录#
 setwd("~/Desktop/bandwidthselection")#
 #
-# 安装必要的包#
-if (!require(usethis)) install.packages("usethis")#
-if (!require(gitcreds)) install.packages("gitcreds")#
+# 加载包（开发模式）#
+devtools::load_all()
+# 设置工作目录到包目录#
+setwd("~/Desktop/bandwidthselection")#
 #
-# 初始化Git#
-usethis::use_git()#
+# 加载包（开发模式）#
+devtools::load_all()#
 #
-# 设置GitHub Personal Access Token（如果还没设置）#
-# usethis::create_github_token()  # 会在浏览器打开创建token的页面#
-# gitcreds::gitcreds_set()        # 然后在这里输入token#
+# 生成AR模型测试数据#
+generate_ar_data <- function(n = 1000, phi = 0.5) {#
+  # AR(1)模型: Y_i = phi * Y_{i-1} + ε_i#
+  Y <- numeric(n)#
+  Y[1] <- rnorm(1)  # 初始值#
+  for (i in 2:n) {#
+    Y[i] <- phi * Y[i-1] + rnorm(1)#
+  }#
+  return(Y)#
+}#
 #
-# 创建GitHub仓库并推送#
-usethis::use_github()
+# 测试1：自动bn选择#
+cat("=== 测试1：AR(1)模型自动bn选择 ===\n")#
+set.seed(123)#
+ar_data <- generate_ar_data(n = 1000, phi = 0.5)#
+result_auto <- calculate_optimal_bandwidth(ar_data)#
+print(result_auto)#
+#
+# 测试2：手动bn设置#
+cat("\n=== 测试2：AR(1)模型手动bn设置 ===\n")#
+result_manual <- calculate_optimal_bandwidth(ar_data, bn = 12)#
+print(result_manual)#
+#
+# 比较结果#
+cat("\n=== AR模型结果比较 ===\n")#
+cat("模型: Y_i = 0.5 * Y_{i-1} + ε_i\n")#
+cat("样本大小:", length(ar_data), "\n")#
+cat("自动选择带宽:", result_auto$bn, "\n")#
+cat("手动设置带宽:", result_manual$bn, "\n")#
+cat("选择方法:", result_auto$bn_selection_method, "vs", result_manual$bn_selection_method, "\n")
