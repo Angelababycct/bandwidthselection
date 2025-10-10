@@ -16,3 +16,11 @@ You can install the development version from GitHub:
 
 # Install bandwidthSelection
 devtools::install_github("Angelababycct/bandwidthSelection")
+
+A useful walkthrough of using the bandwidth selection package with simulated data is provided via a vignette. To install the package with the vignette, and then view the vignette, use:
+
+library(devtools)
+devtools::install_github("Angelababycct/bandwidthSelection", build_vignettes = TRUE)
+browseVignettes("bandwidthSelection")
+vignette("bandwidthSelection-guide", package = "bandwidthSelection")
+
